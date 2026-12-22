@@ -1,0 +1,13 @@
+{
+  "name": "dragons-and-spies",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Side-scrolling platformer for kids",
+  "scripts": {
+    "start": "node server.js",
+    "art": "node scripts/placeholder-art.mjs"
+  },
+  "devDependencies": {
+    "sharp": "^0.34.5"
+  }
+}

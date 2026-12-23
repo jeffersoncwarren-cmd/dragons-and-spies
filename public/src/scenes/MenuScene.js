@@ -1,6 +1,8 @@
-import { CHARACTERS, POSES } from '../characters.js';
+import { CHARACTERS } from '../characters.js';
 import { progress } from '../storage.js';
-import { addPanel, addText, drawOnResize, fit } from '../ui.js';
+import { addPanel, addText, drawOnResize, fit, smoothPicture } from '../ui.js';
+
+const BAD_TEAM = ['bad_dragon', 'bad_spy', 'boss_king', 'boss_hat', 'boss_volcano'];
 
 export class MenuScene extends Phaser.Scene {
   constructor() { super('Menu'); }
@@ -8,17 +10,21 @@ export class MenuScene extends Phaser.Scene {
   preload() {
     const img = (k) => this.load.image(k, `assets/${k}.png`);
     for (const [key, c] of Object.entries(CHARACTERS)) {
-      POSES.forEach((p) => { img(`${key}_${p}`); img(`${key}_${p}_power`); });
+      img(key);
       img(c.item);
       if (c.shot) img(c.shot.texture);
     }
-    ['bad_dragon', 'bad_spy'].forEach((key) => POSES.forEach((p) => img(`${key}_${p}`)));
-    ['ground_top', 'ground_fill', 'step', 'ledge', 'ladder', 'box', 'box_used', 'coin', 'gem_free',
-      'gem_ice', 'gem_crate', 'star', 'frozen', 'puff', 'gate',
-      'castle', 'hills_far', 'hills_near', 'cloud'].forEach(img);
+    [...BAD_TEAM,
+      'ground_top', 'ground_fill', 'street_top', 'street_fill', 'snow_top', 'snow_fill', 'rock_top', 'rock_fill',
+      'step', 'ledge', 'ladder', 'box', 'box_used', 'coin', 'gem_free', 'gem_ice', 'gem_crate', 'star', 'castle',
+      'hills_far', 'hills_near', 'city_far', 'city_near', 'peaks_far', 'peaks_near', 'cloud', 'ice_roof', 'lava',
+      'frozen', 'bubble', 'hook', 'ring', 'bouncer', 'puff', 'hat', 'rock', 'shadow', 'icicle', 'gate'].forEach(img);
   }
 
-  create() { drawOnResize(this); }
+  create() {
+    [...Object.keys(CHARACTERS), ...BAD_TEAM].forEach((key) => smoothPicture(this, key));
+    drawOnResize(this);
+  }
 
   draw() {
     const { width: W, height: H } = this.scale;
@@ -41,7 +47,7 @@ export class MenuScene extends Phaser.Scene {
     const c = CHARACTERS[key];
     const open = progress.hasCharacter(c);
     addPanel(this, x, y, w, h, open ? 0xffffff : 0xdfe5ef);
-    const pic = this.add.image(x, y - h * 0.14, `${key}_idle_power`);
+    const pic = this.add.image(x, y - h * 0.14, key);
     pic.setScale(Math.min((w * 0.7) / pic.width, (h * 0.56) / pic.height));
     if (!open) pic.setTintFill(0x9aa3b8); // a shadow to wonder about
     fit(addText(this, x, y + h * 0.24, open ? c.label : '?', h * 0.105), w * 0.88);

@@ -27,8 +27,8 @@ export class ResultsScene extends Phaser.Scene {
     if (fresh.length) addText(this, W / 2, H * 0.35, fresh.length > 1 ? 'New friends!' : 'New friend!', H * 0.06, '#e2459c');
     show.forEach((key, i) => {
       const x = W / 2 + (i - (show.length - 1) / 2) * w * 0.36;
-      const pic = this.add.image(x, H * 0.55, `${key}_jump_power`);
-      pic.setScale(Math.min((H * 0.22) / 270, (w * 0.34) / pic.width));
+      const pic = this.add.image(x, H * 0.55, key);
+      pic.setScale(Math.min((H * 0.24) / pic.height, (w * 0.34) / pic.width));
       this.tweens.add({ targets: pic, y: pic.y - H * 0.025, duration: 320, yoyo: true, repeat: -1, ease: 'Sine.Out' });
       if (fresh.length) fit(addText(this, x, H * 0.7, CHARACTERS[key].label, H * 0.042), w * 0.32);
     });

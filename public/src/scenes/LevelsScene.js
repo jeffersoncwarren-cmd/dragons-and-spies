@@ -20,9 +20,11 @@ export class LevelsScene extends Phaser.Scene {
 
     const rows = Math.ceil(LEVELS.length / PER_ROW);
     const r = Math.min(W / PER_ROW * 0.36, (H * 0.7) / rows / 4);
+    // Every other row runs right to left, so the path never doubles back
+    const col = (i) => (Math.floor(i / PER_ROW) % 2 ? PER_ROW - 1 - (i % PER_ROW) : i % PER_ROW);
     const spot = (i) => ({
-      x: W * (0.12 + 0.19 * (i % PER_ROW)),
-      y: H * 0.6 + (Math.floor(i / PER_ROW) - (rows - 1) / 2) * r * 3.2 + (i % 2 ? r * 0.5 : -r * 0.5),
+      x: W * (0.12 + 0.19 * col(i)),
+      y: H * 0.6 + (Math.floor(i / PER_ROW) - (rows - 1) / 2) * r * 3.8 + (col(i) % 2 ? r * 0.5 : -r * 0.5),
     });
 
     const path = this.add.graphics().lineStyle(r * 0.16, 0xffffff, 0.9);
@@ -45,7 +47,7 @@ export class LevelsScene extends Phaser.Scene {
       const found = progress.gems(n);
       level.gems.forEach((_, k) => {
         const gem = this.add.image(x + (k - (level.gems.length - 1) / 2) * r * 0.52, y + r * 1.4, 'gem_free').setScale((r * 0.6) / 144);
-        if (!found.includes(k)) gem.setTintFill(0xffffff).setAlpha(0.6);
+        if (!found.includes(k)) gem.setTintFill(0x9cc3e2);
       });
       if (open && !done && !next) next = { x, y };
       if (open) {
@@ -55,7 +57,8 @@ export class LevelsScene extends Phaser.Scene {
     });
 
     const at = next || spot(LEVELS.length - 1);
-    const pic = this.add.image(at.x, at.y - r * 1.55, `${this.character}_idle`).setScale((r * 1.3) / 288);
+    const pic = this.add.image(at.x, at.y - r * 1.45, this.character);
+    pic.setScale((r * 1.25) / pic.height);
     this.tweens.add({ targets: pic, y: pic.y - r * 0.15, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
   }
 }

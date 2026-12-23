@@ -1,26 +1,20 @@
+import { bosses } from '../bosses.js';
 import { CHARACTERS } from '../characters.js';
 import { LEVELS } from '../levels.js';
+import { powers } from '../powers.js';
 import { sfx } from '../sfx.js';
+import { ART, GROUND_Y, T, TALL, WORLD_H } from '../sizes.js';
 import { progress } from '../storage.js';
 import { FONT } from '../ui.js';
-
-const T = 48;
-const ROWS = 13; // tiles top to bottom on screen
-const GROUND_Y = 10 * T; // walking surface; 3 rows of ground below it
-const WORLD_H = ROWS * T;
-const ART = 1 / 3; // art is drawn at 3x
-const WHO = 64 / 288; // characters: 288px art shown 64 wide
 
 const RUN = 230;
 const JUMP = 640;
 const CLIMB = 150;
 const COYOTE_MS = 110; // can still jump just after walking off an edge
 const BUFFER_MS = 130; // a jump pressed just before landing still counts
-const ROLL = { speed: 430, ms: 480, restMs: 750 };
-const FLY = { rise: 165, ms: 1700 }; // hold jump in the air; refills on landing
-const SPRING = 960; // about 6 tiles up
-const FROZEN_MS = 6000;
-const BOSS_SIZE = 2; // times a regular character
+const ROLL_SPEED = 430;
+const BOUNCE = 900; // off a bouncy mushroom: about 5.5 tiles up
+const PLAYER = { w: 28, h: 58, low: 26 }; // body; low = ducking or rolling
 
 export class GameScene extends Phaser.Scene {
   constructor() { super('Game'); }
@@ -39,7 +33,11 @@ export class GameScene extends Phaser.Scene {
     this.jumpAskedAt = -9999;
     this.nextPowerAt = 0;
     this.rollUntil = 0;
-    this.flyLeft = 0;
+    this.cloakUntil = 0;
+    this.fuel = 0; // flying and jetpack time left
+    this.rope = null;
+    this.zip = null;
+    this.lastRing = null;
     this.gemsFound = [];
     this.boss = null;
     this.facing = 1;
@@ -59,13 +57,16 @@ export class GameScene extends Phaser.Scene {
     this.gems = this.physics.add.staticGroup();
     this.baddies = this.physics.add.group();
     this.items = this.physics.add.group();
-    this.puffs = this.physics.add.group({ allowGravity: false });
+    this.dangers = this.physics.add.group({ allowGravity: false });
+    this.bouncers = this.physics.add.staticGroup();
     this.shots = this.physics.add.group();
     this.addTerrain(width);
     this.addThings();
     if (this.level.boss) this.addBoss();
     this.addPlayer();
     this.addCollisions();
+    this.events.on('postupdate', this.drawEveryone, this);
+    this.events.once('shutdown', () => this.events.off('postupdate', this.drawEveryone, this));
 
     this.scene.launch('Controls', { character: this.key, gemsInLevel: this.level.gems.length });
     this.controls = this.scene.get('Controls');
@@ -88,12 +89,13 @@ export class GameScene extends Phaser.Scene {
     const strip = (key, h, bottom, factor) => this.add
       .tileSprite(-2000, bottom - h, width + 4000, h, key)
       .setOrigin(0).setTileScale(ART).setScrollFactor(factor, 1);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 40 && look.clouds !== false; i++) {
       this.add.image(-600 + i * 330, 60 + ((i * 97) % 150), 'cloud')
-        .setScale(ART * (0.8 + (i % 3) * 0.25)).setScrollFactor(0.2, 1);
+        .setScale(ART * (0.8 + (i % 3) * 0.25)).setScrollFactor(0.2, 1).setTint(look.clouds ?? 0xffffff);
     }
-    strip('hills_far', 260, GROUND_Y + 20, 0.3).setTint(look.hills ?? 0xffffff);
-    strip('hills_near', 200, GROUND_Y + 20, 0.55).setTint(look.hills ?? 0xffffff);
+    strip(look.far ?? 'hills_far', 260, GROUND_Y + 20, 0.3).setTint(look.hills ?? 0xffffff);
+    strip(look.near ?? 'hills_near', 200, GROUND_Y + 20, 0.55).setTint(look.hills ?? 0xffffff);
+    if (look.roof) this.add.tileSprite(0, 0, width, 60, look.roof).setOrigin(0).setTileScale(ART);
     this.add.image(this.level.castle * T, GROUND_Y + 4, 'castle').setOrigin(0.5, 1).setScale(ART * 1.35);
   }
 
@@ -110,13 +112,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   addTerrain(width) {
+    const { look } = this.level;
+    const ground = look.ground ?? 'ground';
+    const tint = look.groundTint ?? 0xffffff;
     let start = 0;
     for (const [gx, gw] of [...this.level.gaps, [this.level.length, 0]]) {
       const x = start * T;
       const w = (gx - start) * T;
-      const tint = this.level.look.ground ?? 0xffffff;
-      this.block(this.solids, 'ground_top', x, GROUND_Y, w, T).setTint(tint);
-      this.add.tileSprite(x, GROUND_Y + T, w, 2 * T, 'ground_fill').setOrigin(0).setTileScale(ART).setTint(tint);
+      this.block(this.solids, `${ground}_top`, x, GROUND_Y, w, T).setTint(tint);
+      this.add.tileSprite(x, GROUND_Y + T, w, 2 * T, `${ground}_fill`).setOrigin(0).setTileScale(ART).setTint(tint);
+      if (look.pit && gw) this.add.tileSprite(gx * T, GROUND_Y + 1.4 * T, gw * T, 1.6 * T, look.pit).setOrigin(0).setTileScale(ART);
       start = gx + gw;
     }
     for (const s of this.level.steps) {
@@ -155,19 +160,48 @@ export class GameScene extends Phaser.Scene {
       gem.locked = g.type !== 'gem_free' && g.type;
     });
     for (const b of this.level.baddies) this.addBaddie(b);
+    for (const [x, h = 0] of this.level.bouncers ?? []) {
+      put(this.bouncers, 'bouncer', x, h).setOrigin(0.5).body.setSize(56, 30).setOffset(-4, 18);
+    }
+    this.icicles = (this.level.icicles ?? []).map((x) => {
+      const i = this.danger((x + 0.5) * T, 56, 'icicle', Infinity).setOrigin(0.5, 0);
+      i.body.setSize(50, 130).setOffset(23, 10);
+      return i;
+    });
+    // Gold rings, drawn only for someone who can use them
+    this.rings = this.character.power !== 'hook' ? [] : (this.level.rings ?? []).map(([x, h]) => {
+      const r = { x: (x + 0.5) * T, y: GROUND_Y - (h + 0.5) * T, isRing: true };
+      this.add.image(r.x, r.y, 'ring').setScale(ART);
+      return r;
+    });
+  }
+
+  // An invisible body with a picture (`art`) that follows it; see drawEveryone.
+  addBody(group, x, y, w, h, texture, tall) {
+    const s = group.create(x, y, 'star').setVisible(false);
+    s.full = h;
+    this.setBody(s, w, h);
+    s.tall = tall;
+    s.art = this.add.image(x, y, texture);
+    s.once('destroy', () => [s.art, s.ice, s.bubble].forEach((o) => o?.destroy()));
+    return s;
+  }
+
+  // Shorter bodies keep their feet where they were.
+  setBody(s, w, h) {
+    s.body.setSize(w, h, false);
+    s.body.setOffset((s.width - w) / 2, s.height / 2 + s.full / 2 - h);
   }
 
   addBaddie({ x, who, h }) {
     const flying = h !== undefined;
-    const b = this.baddies.create((x + 0.5) * T, GROUND_Y - (flying ? h * T : 40), `${who}_idle`).setScale(WHO);
-    this.setBody(b, 32, 42);
+    const b = this.addBody(this.baddies, (x + 0.5) * T, GROUND_Y - (flying ? h * T : 27), 34, 50, who, TALL.baddie);
     b.who = who;
     b.flying = flying;
     b.body.setAllowGravity(!flying);
     b.homeY = b.y;
     [b.minX, b.maxX] = flying ? [b.x - 100, b.x + 100] : this.patrolRange(x);
     b.setVelocityX(-this.level.baddieSpeed);
-    b.setFlipX(true);
   }
 
   // Up to 2.5 tiles each way, stopping short of holes and steps.
@@ -181,39 +215,23 @@ export class GameScene extends Phaser.Scene {
     return [(lo + 0.5) * T, (hi + 0.5) * T];
   }
 
-  // Body size in world px, with its bottom at the feet of the art.
-  setBody(sprite, w, h, scale = WHO) {
-    sprite.body.setSize(w / scale, h / scale, false);
-    sprite.body.setOffset((288 - w / scale) / 2, 264 - h / scale);
-  }
-
-  addBoss() {
-    const { boss, arena: [ax, aw] } = this.level;
-    const b = this.baddies.create((ax + aw - 4) * T, GROUND_Y - 80, `${boss.who}_idle`).setScale(WHO * BOSS_SIZE).setDepth(4);
-    this.setBody(b, 66, 84, WHO * BOSS_SIZE);
-    Object.assign(b, { who: boss.who, isBoss: true, health: boss.health, awake: false, okUntil: 0 });
-    [b.minX, b.maxX] = [(ax + 2) * T, (ax + aw - 2) * T];
-    b.setFlipX(true);
-    this.boss = b;
-    this.healthArt = this.add.graphics().setDepth(9);
-    // Too tall to jump; opens when the boss is beaten.
-    this.gate = this.block(this.solids, 'gate', (ax + aw) * T, -400, T, GROUND_Y + 400);
-  }
-
   addPlayer() {
-    this.player = this.physics.add.sprite(4.2 * T, GROUND_Y - 40, `${this.key}_idle`).setScale(WHO).setDepth(5);
-    this.player.body.setMaxVelocityY(850);
-    this.setBody(this.player, 28, 44);
+    this.ropeArt = this.add.graphics().setDepth(4);
+    this.hookArt = this.add.image(0, 0, 'hook').setScale(ART).setDepth(4).setVisible(false);
+    this.player = this.addBody(this.physics.add.group(), 4.2 * T, GROUND_Y - 40, PLAYER.w, PLAYER.h, this.key, TALL.small);
+    this.player.body.setMaxVelocityY(950);
+    this.player.art.setDepth(5);
   }
 
   addCollisions() {
     const { physics: { add }, player } = this;
     const playing = () => this.state === 'play';
     add.collider(player, this.solids, null, () => this.state !== 'oops');
-    add.collider(player, this.ledges, null, () => this.state !== 'oops' && !this.climbing);
+    add.overlap(player, this.bouncers, (p, m) => this.bounce(m), (p) => playing() && p.body.velocity.y > 60);
+    add.collider(player, this.ledges, null, () => this.state !== 'oops' && !this.climbing && !this.zip);
     add.collider(player, this.boxes, (p, box) => {
       if (p.body.touching.up && box.body.touching.down) this.bumpBox(box);
-    }, () => playing() && !this.climbing);
+    }, () => playing() && !this.climbing && !this.zip);
     add.overlap(player, this.coins, (p, c) => { c.destroy(); this.getCoins(1); }, playing);
     // Locked gems are solid; open ones are collected.
     add.collider(player, this.gems, (p, g) => {
@@ -222,8 +240,8 @@ export class GameScene extends Phaser.Scene {
     add.overlap(player, this.gems, (p, g) => this.getGem(g), (p, g) => playing() && !g.locked);
     add.overlap(player, this.items, (p, item) => this.getPower(item), playing);
     add.overlap(player, this.baddies, (p, b) => this.meetBaddie(b), (p, b) => playing() && !b.beaten);
-    add.overlap(player, this.puffs, (p, puff) => { this.endPuff(puff); this.hurt(); }, playing);
-    add.overlap(this.shots, this.puffs, (shot, puff) => { this.endShot(shot); this.endPuff(puff); });
+    add.overlap(player, this.dangers, (p, d) => { this.endDanger(d); this.hurt(); }, playing);
+    add.overlap(this.shots, this.dangers, (shot, d) => { this.endShot(shot); this.endDanger(d); });
 
     const standing = (b) => !b.beaten && !b.flying;
     add.collider(this.baddies, this.solids, null, standing);
@@ -235,13 +253,8 @@ export class GameScene extends Phaser.Scene {
     add.collider(this.shots, this.solids, land);
     add.collider(this.shots, this.ledges, land);
     add.collider(this.shots, this.boxes, land);
-    add.overlap(this.shots, this.gems, (shot, gem) => this.shotHitsGem(shot, gem), (shot, gem) => !!gem.locked);
-    add.overlap(this.shots, this.baddies, (shot, b) => {
-      this.endShot(shot);
-      if (b.isBoss) this.hitBoss();
-      else if (this.character.shot.freezes) this.freeze(b);
-      else this.tumble(b, shot.dir);
-    }, (shot, b) => !b.beaten);
+    add.overlap(this.shots, this.gems, (shot, gem) => { this.endShot(shot); this.tryOpen(gem); }, (shot, gem) => !!gem.locked);
+    add.overlap(this.shots, this.baddies, (shot, b) => this.shotHits(shot, b), (shot, b) => !b.beaten);
   }
 
   // ---------- playing ----------
@@ -249,6 +262,7 @@ export class GameScene extends Phaser.Scene {
   update(time, delta) {
     this.moveBaddies(time);
     if (this.boss) this.moveBoss(time);
+    this.moveDangers(time);
     this.stopItems();
     if (this.state === 'play') {
       this.elapsed += delta;
@@ -257,7 +271,6 @@ export class GameScene extends Phaser.Scene {
       if (this.player.y > WORLD_H + 40) this.oops(false);
       if (this.player.x > this.level.castle * T && this.player.body.blocked.down && !this.rolling()) this.win();
     }
-    this.pose(time);
     for (const s of this.shots.getChildren().slice()) {
       if (time > s.endAt || s.y > WORLD_H + 60) s.destroy();
     }
@@ -272,6 +285,7 @@ export class GameScene extends Phaser.Scene {
     if (grounded) this.lastGrounded = time;
     if (pad.jumpTap) this.jumpAskedAt = time;
     pad.jumpTap = false;
+    if (this.zip) { this.moveZip(time); return; }
 
     // Ladders
     const feet = body.bottom;
@@ -307,11 +321,11 @@ export class GameScene extends Phaser.Scene {
     const duck = rolling || (pad.down && grounded);
     if (duck !== this.ducking) {
       this.ducking = duck;
-      this.setBody(player, 28, duck ? 26 : 44);
+      this.setBody(player, PLAYER.w, duck ? PLAYER.low : PLAYER.h);
     }
 
     if (rolling) {
-      player.setVelocityX(this.facing * ROLL.speed);
+      player.setVelocityX(this.facing * ROLL_SPEED);
       return;
     }
 
@@ -333,102 +347,79 @@ export class GameScene extends Phaser.Scene {
     if (body.velocity.y >= 0) this.jumping = false;
   }
 
-  pose(time) {
-    const { player } = this;
+  bounce(mushroom) {
+    if (this.player.body.bottom > mushroom.body.center.y + 12) return;
+    this.player.setVelocityY(-BOUNCE);
+    this.jumping = false; // full height without holding jump
+    this.tweens.add({ targets: mushroom, scaleY: ART * 0.6, duration: 90, yoyo: true });
+    sfx.bounce();
+  }
+
+  // ---------- pictures ----------
+
+  // One picture per character, so walking, jumping and the rest are done by
+  // tilting, squashing and bobbing it. Runs after the bodies have moved.
+  drawEveryone(time) {
+    this.drawPlayer(time);
+    for (const b of this.baddies.getChildren()) this.drawBaddie(b, time);
+    this.drawRope(time);
+  }
+
+  // lift = px off the ground; sx, sy = stretch; middle = spin around the middle
+  place(s, { tall = s.tall, left = false, lift = 0, tilt = 0, sx = 1, sy = 1, middle = false }) {
+    const scale = tall / s.art.height;
+    s.art.setOrigin(0.5, middle ? 0.5 : 1)
+      .setPosition(s.x, s.body.bottom - lift - (middle ? tall / 2 : 0))
+      .setScale(scale * sx, scale * sy).setAngle(tilt).setFlipX(left);
+  }
+
+  drawPlayer(time) {
+    const { player, facing } = this;
     const { body } = player;
-    let p = 'idle';
-    if (this.climbing) p = body.velocity.y && Math.floor(time / 140) % 2 ? 'run1' : 'jump';
-    else if (this.flying) p = Math.floor(time / 110) % 2 ? 'run1' : 'jump';
-    else if (!(body.blocked.down || body.touching.down)) p = 'jump';
-    else if (Math.abs(body.velocity.x) > 20) p = Math.floor(time / 110) % 2 ? 'run1' : 'run2';
-    player.setTexture(`${this.key}_${p}${this.score.powered ? '_power' : ''}`);
-    player.setFlipX(this.facing < 0);
-    player.setAlpha(time < this.safeUntil && Math.floor(time / 90) % 2 ? 0.35 : 1);
-    if (this.state !== 'oops') player.setAngle(this.rolling() ? (time * 1.1 * this.facing) % 360 : 0);
-  }
-
-  // ---------- powers ----------
-
-  usePower(time, delta) {
-    const { pad } = this.controls;
-    if (!pad) return;
-    const tapped = pad.powerTap;
-    pad.powerTap = false;
-    this.flying = false;
-    if (!this.score.powered || this.climbing) return;
-    const { power } = this.character;
-    if (power === 'fly') this.fly(time, delta, pad);
-    else if (tapped && time >= this.nextPowerAt) this[power](time);
-  }
-
-  shot(time) {
-    this.nextPowerAt = time + 320;
-    const { shot } = this.character;
-    const s = this.shots.create(this.player.x + this.facing * 26, this.player.body.center.y - 2, shot.texture).setScale(ART).setDepth(4);
-    s.dir = this.facing;
-    s.endAt = time + shot.life;
-    s.body.setAllowGravity(shot.gravity);
-    s.setVelocity(this.facing * shot.speed, shot.gravity ? 120 : 0);
-    s.setFlipX(this.facing < 0);
-    sfx.shoot();
-  }
-
-  roll(time) {
-    this.rollUntil = time + ROLL.ms;
-    this.nextPowerAt = time + ROLL.restMs;
-    sfx.roll();
-  }
-
-  rolling() { return this.state === 'play' && this.time.now < this.rollUntil; }
-
-  spring(time) {
-    if (time - this.lastGrounded > COYOTE_MS) return;
-    this.lastGrounded = this.jumpAskedAt = -9999;
-    this.jumping = false; // full height no matter how long B is held
-    this.player.setVelocityY(-SPRING);
-    this.sparkle(this.player.x, this.player.body.bottom, 6);
-    sfx.spring();
-  }
-
-  // Hold jump: the jump finishes as usual, then flapping takes over.
-  fly(time, delta, pad) {
-    const { body } = this.player;
-    if (body.blocked.down || body.touching.down) { this.flyLeft = FLY.ms; return; }
-    if (!pad.jump || this.flyLeft <= 0 || body.velocity.y < -FLY.rise) return;
-    this.flying = true;
-    this.flyLeft -= delta;
-    this.jumping = false;
-    this.player.setVelocityY(this.player.y > 50 ? -FLY.rise : 0);
-    if (time > (this.nextFlapAt || 0)) {
-      this.nextFlapAt = time + 220;
-      sfx.flap();
+    const { powered } = this.score;
+    // Bigger with a power, like the old mushroom
+    const want = powered ? TALL.powered : TALL.small;
+    player.tall += (want - player.tall) * 0.2;
+    const look = { left: facing < 0 };
+    const step = Math.sin(time / 65);
+    const grounded = body.blocked.down || body.touching.down;
+    if (this.state === 'oops') Object.assign(look, { middle: true, tilt: player.angle });
+    else if (this.rolling()) Object.assign(look, { middle: true, tilt: time * 1.1 * facing, tall: player.tall * 0.72 });
+    else if (this.climbing) look.tilt = body.velocity.y ? Math.sin(time / 90) * 9 : 0;
+    else if (this.flying) Object.assign(look, { tilt: 8 * facing, sx: 1 + step * 0.07, sy: 1 - step * 0.05 });
+    else if (!grounded) Object.assign(look, body.velocity.y < 0 ? { tilt: -7 * facing, sx: 0.95, sy: 1.05 } : { tilt: 5 * facing });
+    else if (this.ducking) Object.assign(look, { sx: 1.12, sy: 0.6 });
+    else if (Math.abs(body.velocity.x) > 20) Object.assign(look, { lift: Math.abs(step) * 6, tilt: 4 * facing + step * 4 });
+    else look.sy = 1 + Math.sin(time / 300) * 0.015;
+    this.place(player, look);
+    const blink = time < this.safeUntil && Math.floor(time / 90) % 2;
+    // Nearly gone while hidden, then flickers just before it wears off
+    const left = this.cloakUntil - time;
+    const cloaked = left > 0 && (left > 1000 || Math.floor(time / 120) % 2);
+    player.art.setAlpha(blink || cloaked ? 0.35 : 1);
+    if (powered && this.state === 'play' && time > (this.nextTwinkleAt || 0)) {
+      this.nextTwinkleAt = time + 380;
+      const s = this.add.image(player.x + Phaser.Math.Between(-26, 26), body.bottom - Phaser.Math.Between(10, player.tall), 'star').setScale(ART * 0.6).setDepth(6);
+      this.tweens.add({ targets: s, y: s.y - 24, alpha: 0, duration: 500, onComplete: () => s.destroy() });
     }
   }
 
-  shotLands(shot) {
-    const { body } = shot;
-    const { shot: kind } = this.character;
-    if (body.blocked.left || body.blocked.right || body.touching.left || body.touching.right || !kind.bounce) this.endShot(shot);
-    else if (body.blocked.down || body.touching.down) shot.setVelocityY(-kind.bounce);
+  drawBaddie(b, time) {
+    const { velocity } = b.body;
+    const left = b.isBoss ? b.dir < 0 : b.ice || !velocity.x ? b.art.flipX : velocity.x < 0;
+    const step = Math.sin(time / (b.step ?? 95) + b.minX);
+    if (b.bubble) {
+      b.bubble.setPosition(b.x, b.y).setAngle(step * 6);
+      this.place(b, { left, middle: true, tilt: step * 14, tall: b.tall * 0.85 });
+    } else if (b.beaten) this.place(b, { left, middle: true, tilt: b.angle });
+    else if (b.ice) this.place(b, { left });
+    else if (b.flying) this.place(b, { left, tilt: step * 5, sy: 1 + step * 0.05 });
+    else if (b.isBoss && b.swell) this.place(b, { left, sx: 1 + b.swell * 0.14, sy: 1 + b.swell * 0.05 });
+    else if (Math.abs(velocity.x) > 5) this.place(b, { left, lift: Math.abs(step) * 4, tilt: step * 5 });
+    else this.place(b, { left });
   }
 
-  shotHitsGem(shot, gem) {
-    this.endShot(shot);
-    this.tryOpen(gem);
-  }
-
-  tryOpen(gem) {
-    if (gem.locked !== this.character.opens) { sfx.bump(); return; }
-    gem.locked = false;
-    gem.setTexture('gem_free');
-    this.sparkle(gem.x, gem.y);
-    sfx.power();
-  }
-
-  endShot(shot) {
-    this.sparkle(shot.x, shot.y, 3);
-    shot.destroy();
-  }
+  // ---------- boxes and prizes ----------
 
   bumpBox(box) {
     if (box.used) return;
@@ -501,7 +492,7 @@ export class GameScene extends Phaser.Scene {
   moveBaddies(time) {
     for (const b of this.baddies.getChildren().slice()) {
       if (b.beaten) {
-        if (b.y > WORLD_H + 80) b.destroy();
+        if (b.y > WORLD_H + 80 || b.y < -80) b.destroy();
         continue;
       }
       if (b.isBoss) continue;
@@ -513,8 +504,6 @@ export class GameScene extends Phaser.Scene {
       if (b.x < b.minX || b.body.blocked.left) b.setVelocityX(speed);
       if (b.x > b.maxX || b.body.blocked.right) b.setVelocityX(-speed);
       if (b.flying) b.y = b.homeY + Math.sin(time / 450) * 10;
-      b.setFlipX(b.body.velocity.x < 0);
-      b.setTexture(`${b.who}_${b.flying ? (Math.floor(time / 200) % 2 ? 'jump' : 'idle') : (Math.floor(time / 180) % 2 ? 'run1' : 'run2')}`);
     }
   }
 
@@ -529,6 +518,7 @@ export class GameScene extends Phaser.Scene {
       else this.tumble(b, this.facing);
       return;
     }
+    if (this.hidden()) return;
     if (b.isBoss) {
       if (this.time.now < b.okUntil) return;
       if (this.rolling()) {
@@ -552,25 +542,10 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.score.powered = false;
-    this.rollUntil = 0;
+    this.stopPower();
     this.controls.showScore(this.score);
     this.safeUntil = this.time.now + 1600;
     sfx.hurt();
-  }
-
-  // Frozen bad guys can't hurt anyone; bump into one to knock it away.
-  freeze(b) {
-    b.frozenUntil = this.time.now + FROZEN_MS;
-    if (b.ice) return;
-    b.setVelocity(0, 0);
-    b.ice = this.add.image(b.x, b.y + 4, 'frozen').setScale(ART * 1.1).setDepth(6);
-    sfx.freeze();
-  }
-
-  thaw(b) {
-    b.ice.destroy();
-    b.ice = null;
-    b.setVelocityX(-this.level.baddieSpeed);
   }
 
   // Beaten: spin and fall off the bottom of the screen.
@@ -578,92 +553,12 @@ export class GameScene extends Phaser.Scene {
     b.beaten = true;
     b.ice?.destroy();
     b.ice = null;
-    b.setDepth(6);
+    b.art.setDepth(6);
     b.body.setAllowGravity(true);
     b.setVelocity(dir * 110, -420);
     b.setAngularVelocity(dir * 420);
     this.sparkle(b.x, b.y);
     sfx.bonk();
-  }
-
-  // ---------- boss ----------
-
-  // Walks back and forth. Every few seconds it stops, puffs up, and sends one
-  // slow smoke puff along the ground to jump over.
-  moveBoss(time) {
-    const b = this.boss;
-    const { speed } = this.level.boss;
-    this.drawHealth();
-    for (const p of this.puffs.getChildren().slice()) {
-      p.setAngle(p.angle + p.dir * 3);
-      if (time > p.endAt || p.x > this.gate.x - 10) this.endPuff(p);
-    }
-    if (b.beaten || this.state !== 'play') return;
-    if (!b.awake) {
-      if (this.player.x < (this.level.arena[0] + 1) * T) return;
-      b.awake = true;
-      b.dir = -1;
-      b.nextPuffAt = time + 2500;
-    }
-    const hit = time < b.okUntil;
-    b.setAlpha(hit && Math.floor(time / 90) % 2 ? 0.45 : 1);
-    if (b.puffAt) {
-      const k = 1 - (b.puffAt - time) / 700;
-      b.setScale(WHO * BOSS_SIZE * (1 + 0.1 * Math.max(0, Math.min(1, k))));
-      if (time >= b.puffAt) {
-        b.puffAt = 0;
-        b.setScale(WHO * BOSS_SIZE);
-        b.nextPuffAt = time + 3600;
-        const p = this.puffs.create(b.x + b.dir * 60, GROUND_Y - 24, 'puff').setScale(ART).setDepth(4);
-        p.body.setCircle(48, 18, 12);
-        Object.assign(p, { dir: b.dir, endAt: time + 3600 });
-        p.setVelocityX(b.dir * 150);
-        sfx.bump();
-      }
-      return;
-    }
-    if (time > b.nextPuffAt && !hit) {
-      b.puffAt = time + 700;
-      b.dir = this.player.x < b.x ? -1 : 1;
-      b.setVelocityX(0).setFlipX(b.dir < 0).setTexture(`${b.who}_idle`);
-      return;
-    }
-    if (b.x < b.minX) b.dir = 1;
-    if (b.x > b.maxX) b.dir = -1;
-    b.setVelocityX(b.dir * speed).setFlipX(b.dir < 0);
-    b.setTexture(`${b.who}_${Math.floor(time / 200) % 2 ? 'run1' : 'run2'}`);
-  }
-
-  drawHealth() {
-    const { boss: b, healthArt: g } = this;
-    g.clear();
-    if (!b.awake || b.beaten) return;
-    const full = this.level.boss.health;
-    const w = 26;
-    for (let i = 0; i < full; i++) {
-      const x = b.x + (i - full / 2) * w;
-      g.fillStyle(i < b.health ? 0xe2459c : 0xffffff, 1).fillRoundedRect(x + 2, b.y - 88, w - 4, 14, 5);
-      g.lineStyle(2.5, 0x2b2440).strokeRoundedRect(x + 2, b.y - 88, w - 4, 14, 5);
-    }
-  }
-
-  hitBoss() {
-    const b = this.boss;
-    if (this.time.now < b.okUntil) return;
-    b.health -= 1;
-    b.okUntil = this.time.now + 1300; // a rest after each hit, for both sides
-    this.sparkle(b.x, b.y - 30, 8);
-    if (b.health > 0) { sfx.bonk(); return; }
-    this.tumble(b, this.facing);
-    for (const p of this.puffs.getChildren().slice()) this.endPuff(p);
-    for (let i = 0; i < 6; i++) this.sparkle(this.gate.x + T / 2, GROUND_Y - 40 - i * 75, 6);
-    this.gate.destroy();
-    sfx.gem();
-  }
-
-  endPuff(p) {
-    this.sparkle(p.x, p.y, 3);
-    p.destroy();
   }
 
   // ---------- endings ----------
@@ -672,9 +567,11 @@ export class GameScene extends Phaser.Scene {
     if (this.state !== 'play') return;
     this.state = 'oops';
     this.climbing = null;
+    this.stopPower();
     this.player.body.setAllowGravity(true);
     if (tumble) {
-      this.player.setVelocity(-this.facing * 90, -460).setAngularVelocity(-this.facing * 300).setDepth(7);
+      this.player.setVelocity(-this.facing * 90, -460).setAngularVelocity(-this.facing * 300);
+      this.player.art.setDepth(7);
     }
     this.cameras.main.stopFollow();
     sfx.hurt();
@@ -684,6 +581,7 @@ export class GameScene extends Phaser.Scene {
 
   win() {
     this.state = 'won';
+    this.stopPower();
     this.player.setVelocity(0, 0);
     sfx.win();
     this.time.addEvent({
@@ -722,3 +620,5 @@ export class GameScene extends Phaser.Scene {
     }
   }
 }
+
+Object.assign(GameScene.prototype, powers, bosses);

@@ -141,6 +141,6 @@ export class ControlsScene extends Phaser.Scene {
       c.lineStyle(b * 0.06, INK, 0.9).strokeCircle(btn.x, btn.y, btn.r);
     };
     round(aBtn, 0xe2459c, pad.jump, 0.9);
-    round(bBtn, 0x3f7fe0, pad.power, this.score.powered ? 0.9 : 0.35);
+    round(bBtn, 0x3f7fe0, pad.power, this.score.powered && !this.resting ? 0.9 : 0.35);
   }
 }

@@ -31,3 +31,19 @@ export function drawOnResize(scene) {
   scene.scale.on('resize', draw);
   scene.events.once('shutdown', () => scene.scale.off('resize', draw));
 }
+
+// The character pictures are drawn at a third of their size or less, which looks
+// jagged unless the graphics card keeps smaller copies. It only does that for
+// pictures whose sides are powers of two, so put each one on a canvas that size.
+export function smoothPicture(scene, key) {
+  const { textures } = scene;
+  if (textures.get(key).has('pic')) return;
+  const img = textures.get(key).getSourceImage();
+  const up = (n) => 2 ** Math.ceil(Math.log2(n));
+  const canvas = document.createElement('canvas');
+  canvas.width = up(img.width);
+  canvas.height = up(img.height);
+  canvas.getContext('2d').drawImage(img, 0, 0);
+  textures.remove(key);
+  textures.addCanvas(key, canvas).add('pic', 0, 0, 0, img.width, img.height);
+}

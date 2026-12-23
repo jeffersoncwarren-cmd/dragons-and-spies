@@ -1,5 +1,5 @@
-// Draws the stand-in art as PNGs in public/assets. Real art replaces these
-// files one for one (same names, facing right), so no game code changes.
+// Draws the scenery, items and effects as PNGs in public/assets. The characters
+// and bosses are real pictures in that folder; this script doesn't touch them.
 import sharp from 'sharp';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,96 +12,16 @@ const save = (name, w, h, body) =>
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w * SCALE}" height="${h * SCALE}" viewBox="0 0 ${w} ${h}">${body}</svg>`,
   )).png().toFile(path.join(OUT, `${name}.png`));
 
-// Leg offsets per pose: [back leg x, front leg x, lift back, lift front]
-const POSES = {
-  idle: [0, 0, 0, 0],
-  run1: [-7, 6, 0, 3],
-  run2: [6, -7, 3, 0],
-  jump: [-5, 5, 5, 5],
-};
-
 const OUTLINE = 'stroke="#2b2440" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"';
 
-function dragon({ body, belly, wing, horn, grumpy, puff = ['#ffb320', '#e2571e'] }, pose, powered) {
-  const [bx, fx, bl, fl] = POSES[pose];
-  const wingPath = pose === 'jump'
-    ? 'M34 44 L12 14 L24 20 L30 10 L38 20 L48 14 L46 44 Z'
-    : 'M34 46 L10 30 L22 30 L24 20 L34 28 L44 22 L46 46 Z';
-  const leg = (x, lift) =>
-    `<path d="M${x} 66 v${20 - lift} h12 v-4 l-3 -2 v-${14 - lift} Z" fill="${body}" ${OUTLINE}/>`;
-  return `<g transform="translate(0 2)">
-    <path d="M32 72 Q12 78 6 58 L0 60 L6 46 L16 54 L11 57 Q16 68 32 60 Z" fill="${body}" ${OUTLINE}/>
-    ${powered ? `<path d="M7 48 Q-2 38 7 26 Q8 34 14 36 Q17 44 7 48 Z" fill="${puff[0]}" stroke="${puff[1]}" stroke-width="2"/>` : ''}
-    ${leg(34 + bx, bl)}
-    <path d="${wingPath}" fill="${wing}" ${OUTLINE}/>
-    <ellipse cx="46" cy="58" rx="18" ry="19" fill="${body}" ${OUTLINE}/>
-    <ellipse cx="53" cy="61" rx="9" ry="13" fill="${belly}"/>
-    ${leg(46 + fx, fl)}
-    <path d="M54 14 L48 2 L62 10 Z M66 11 L66 -1 L75 11 Z" fill="${horn}" ${OUTLINE}/>
-    <path d="M46 28 Q46 10 66 10 Q80 10 82 24 L90 27 Q95 34 88 41 Q76 47 62 45 Q46 44 46 28 Z" fill="${body}" ${OUTLINE}/>
-    <circle cx="69" cy="24" r="7" fill="#fff" stroke="#2b2440" stroke-width="1.5"/>
-    <circle cx="71.5" cy="24.5" r="3.5" fill="#2b2440"/>
-    <circle cx="87" cy="30" r="1.6" fill="#2b2440"/>
-    ${grumpy
-      ? '<path d="M61 14 L77 20" stroke="#2b2440" stroke-width="4" stroke-linecap="round"/><path d="M73 41 Q80 35 87 38" fill="none" stroke="#2b2440" stroke-width="2.5" stroke-linecap="round"/>'
-      : '<path d="M71 36 Q79 42 88 36" fill="none" stroke="#2b2440" stroke-width="2.5" stroke-linecap="round"/>'}</g>`;
-}
-
-function spy({ coat, hat, band, skin, grumpy, gadget }, pose, powered) {
-  const [bx, fx, bl, fl] = POSES[pose];
-  const leg = (x, lift) =>
-    `<path d="M${x} 68 h9 v${15 - lift} h4 v5 h-13 Z" fill="#33304a" ${OUTLINE}/>`;
-  const arm = powered && !gadget
-    ? `<path d="M50 50 L70 50 v8 H50 Z" fill="${coat}" ${OUTLINE}/>
-       <path d="M68 44 h20 v9 h-11 v8 h-7 Z" fill="#35c4e8" ${OUTLINE}/><circle cx="90" cy="48.5" r="3.5" fill="#ffe14d" stroke="#2b2440" stroke-width="1.5"/>`
-    : `<path d="M50 48 L60 ${pose === 'jump' ? 38 : 62} l6 3 L58 ${pose === 'jump' ? 58 : 68} Z" fill="${coat}" ${OUTLINE}/>`;
-  return `
-    ${leg(34 + bx, bl)}${leg(48 + fx, fl)}
-    <path d="M36 42 H60 L68 76 H28 Z" fill="${coat}" ${OUTLINE}/>
-    <path d="M48 44 V75 M31 60 H65" stroke="#2b2440" stroke-width="2"/>
-    <rect x="44" y="57" width="8" height="6" fill="#ffd34d" stroke="#2b2440" stroke-width="1.5"/>
-    <path d="M36 44 L48 52 L60 44 L56 38 H40 Z" fill="${band}" ${OUTLINE}/>
-    <rect x="33" y="17" width="32" height="25" rx="11" fill="${skin}" ${OUTLINE}/>
-    <path d="M44 23 H67 Q68 32 61 32 Q56 32 55 27 Q54 32 49 32 Q44 32 44 23 Z" fill="#1d1a2b"/>
-    <path d="M47 25 l4 0 M59 25 l4 0" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
-    ${grumpy
-      ? '<path d="M52 38 Q56 34 61 37" fill="none" stroke="#2b2440" stroke-width="2.2" stroke-linecap="round"/>'
-      : '<path d="M51 35.5 Q56 39.5 61 35" fill="none" stroke="#2b2440" stroke-width="2.2" stroke-linecap="round"/>'}
-    <path d="M34 17 Q35 3 48 5 Q62 2 64 17 Z" fill="${hat}" ${OUTLINE}/>
-    <path d="M34 13 H64 V18 H34 Z" fill="${band}"/>
-    <path d="M25 18 H74 Q74 23 68 23 H30 Q25 23 25 18 Z" fill="${hat}" ${OUTLINE}/>
-    ${arm}${powered ? GEAR[gadget]?.(bx, fx, bl, fl) ?? '' : ''}`;
-}
-
-// Gear a powered-up spy wears instead of carrying a blaster
-const GEAR = {
-  pads: () => `<circle cx="34" cy="58" r="7" fill="#8ff0d8" ${OUTLINE}/><circle cx="62" cy="66" r="7" fill="#8ff0d8" ${OUTLINE}/>`,
-  springs: (bx, fx, bl, fl) => [[34 + bx, bl], [48 + fx, fl]].map(([x, lift]) =>
-    `<path d="M${x - 1} ${80 - lift} h14 l-14 4 h14 l-14 4 h14" fill="none" stroke="#ff9f43" stroke-width="3.500" stroke-linejoin="round"/>`).join(''),
-};
-
-const CAST = {
-  dragon_fire: [dragon, { body: '#f0632f', belly: '#ffd98a', wing: '#ffa23e', horn: '#fff1d0' }],
-  spy_blaster: [spy, { coat: '#3f7fe0', hat: '#2f5fb3', band: '#ffd34d', skin: '#f2c9a1' }],
-  dragon_ice: [dragon, { body: '#5fc3ee', belly: '#eafaff', wing: '#a9e6ff', horn: '#ffffff', puff: ['#d9f6ff', '#3a9fd0'] }],
-  dragon_fly: [dragon, { body: '#45b86b', belly: '#e3f7b8', wing: '#ffd34d', horn: '#fff1d0', puff: ['#fff3b0', '#d9a400'] }],
-  spy_roll: [spy, { coat: '#e2459c', hat: '#a82a72', band: '#8ff0d8', skin: '#c98e66', gadget: 'pads' }],
-  spy_spring: [spy, { coat: '#2fa58c', hat: '#1f7363', band: '#ff9f43', skin: '#f2c9a1', gadget: 'springs' }],
-  bad_dragon: [dragon, { body: '#7a55b8', belly: '#c9b3ea', wing: '#54398a', horn: '#d9d4e6', grumpy: true }],
-  bad_spy: [spy, { coat: '#6b4a9c', hat: '#372a52', band: '#c94f6d', skin: '#e2b48f', grumpy: true }],
-};
-
 const jobs = [];
-for (const [key, [draw, look]] of Object.entries(CAST)) {
-  for (const pose of Object.keys(POSES)) {
-    jobs.push(save(`${key}_${pose}`, 96, 90, draw(look, pose, false)));
-    if (!look.grumpy) jobs.push(save(`${key}_${pose}_power`, 96, 90, draw(look, pose, true)));
-  }
-}
-
 const T = 48;
 const gem = (x, y, c, l) =>
   `<path d="M${x} ${y - 14} L${x + 13} ${y - 3} L${x} ${y + 15} L${x - 13} ${y - 3} Z" fill="${c}" ${OUTLINE}/><path d="M${x} ${y - 14} L${x + 4} ${y - 3} L${x} ${y + 15} L${x - 5} ${y - 3} Z" fill="${l}"/>`;
+
+// Lit windows: [x, y, columns, rows] per building, with some left dark
+const lights = (blocks, color) => blocks.map(([x, y, cols, rows]) => Array.from({ length: cols * rows }, (_, i) =>
+  ((i * 7) % 5 < 3 ? `<rect x="${x + (i % cols) * 14}" y="${y + Math.floor(i / cols) * 16}" width="7" height="9" fill="${color}"/>` : '')).join('')).join('');
 
 jobs.push(
   // Terrain: grass top sits on the first ground row, dirt repeats below.
@@ -121,7 +41,37 @@ jobs.push(
   save('item_ice', 40, 40, '<path d="M20 3 V37 M5 11.500 L35 28.500 M35 11.500 L5 28.500" stroke="#2b7fae" stroke-width="8" stroke-linecap="round"/><path d="M20 3 V37 M5 11.500 L35 28.500 M35 11.500 L5 28.500" stroke="#bdf0ff" stroke-width="4" stroke-linecap="round"/>'),
   save('item_fly', 40, 40, `<path d="M20 32 Q2 30 3 8 Q12 10 20 22 Q28 10 37 8 Q38 30 20 32 Z" fill="#ffd34d" ${OUTLINE}/>`),
   save('item_roll', 40, 40, `<circle cx="20" cy="20" r="16" fill="#8ff0d8" ${OUTLINE}/><path d="M12 22 Q14 11 25 13 M28 18 Q26 29 15 27" fill="none" stroke="#a82a72" stroke-width="4" stroke-linecap="round"/>`),
-  save('item_spring', 40, 40, '<path d="M8 5 H32 M8 35 H32 M10 11 L30 15 L10 20 L30 25 L10 29" fill="none" stroke="#a85a10" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 5 H32 M8 35 H32 M10 11 L30 15 L10 20 L30 25 L10 29" fill="none" stroke="#ff9f43" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/>'),
+  // Other worlds
+  save('street_top', T, T, '<rect width="48" height="48" fill="#4b4f6b"/><rect width="48" height="14" fill="#8a90ad"/><rect width="48" height="4" fill="#b7bdd6"/><path d="M1 0 V14 M0 14 H48" stroke="#33364d" stroke-width="2.500"/><path d="M8 32 H30" stroke="#e8c95a" stroke-width="4"/>'),
+  save('street_fill', T, T, '<rect width="48" height="48" fill="#4b4f6b"/><path d="M0 1 H48 M0 25 H48 M12 0 V24 M36 24 V48" stroke="#3b3f58" stroke-width="3"/>'),
+  save('snow_top', T, T, '<rect width="48" height="48" fill="#7fa9cf"/><path d="M10 28 L18 40 L8 44 Z M34 26 L42 36 L30 40 Z" fill="#97bfe0"/><rect width="48" height="14" fill="#f4fbff"/><path d="M0 13 q8 10 16 0 q8 6 16 0 q8 10 16 0 Z" fill="#f4fbff"/>'),
+  save('snow_fill', T, T, '<rect width="48" height="48" fill="#7fa9cf"/><path d="M8 8 L18 20 L6 24 Z M30 24 L42 34 L28 42 Z" fill="#97bfe0"/>'),
+  save('rock_top', T, T, '<rect width="48" height="48" fill="#5d4a57"/><path d="M8 26 L20 24 L16 38 Z M30 32 L42 28 L40 42 Z" fill="#6e5967"/><rect width="48" height="12" fill="#8a7180"/><path d="M0 11 l8 7 l8 -7 l10 9 l9 -9 l7 6 l6 -6 Z" fill="#8a7180"/><rect width="48" height="4" fill="#a98fa0"/>'),
+  save('rock_fill', T, T, '<rect width="48" height="48" fill="#5d4a57"/><path d="M6 8 L18 6 L14 20 Z M28 26 L42 22 L38 38 Z" fill="#6e5967"/>'),
+  save('lava', T, 72, '<rect width="48" height="72" fill="#f0632f"/><path d="M0 8 q6 -10 12 0 q6 -10 12 0 q6 -10 12 0 q6 -10 12 0 V20 H0 Z" fill="#ffd23f"/><circle cx="14" cy="38" r="5" fill="#ff9f43"/><circle cx="35" cy="54" r="4" fill="#ff9f43"/>'),
+  save('ice_roof', T, 60, '<path d="M0 0 H48 V34 L42 50 L36 36 L26 58 L18 38 L10 46 L4 36 L0 34 Z" fill="#6f98c4"/><path d="M0 0 H48 V24 L42 38 L36 26 L26 44 L18 28 L10 34 L4 26 L0 24 Z" fill="#8fb8de"/>'),
+  save('city_far', 480, 260, `<path d="M0 260 V120 H40 V90 H90 V140 H120 V50 H140 V30 H150 V50 H170 V130 H210 V80 H270 V150 H300 V60 H350 V110 H390 V40 H440 V120 H480 V260 Z" fill="#3d4478"/>${lights([[52, 104, 2, 7], [126, 64, 3, 9], [220, 94, 4, 8], [310, 74, 3, 9], [398, 54, 3, 10]], '#8f93c9')}`),
+  save('city_near', 480, 200, `<path d="M0 200 V90 H50 V60 H110 V110 H150 V40 H215 V120 H250 V80 H330 V130 H360 V30 H430 V90 H480 V200 Z" fill="#292e57"/>${lights([[60, 74, 3, 6], [160, 54, 4, 7], [262, 94, 4, 5], [370, 44, 4, 8]], '#ffd97a')}`),
+  save('peaks_far', 480, 260, '<path d="M0 260 V170 L70 60 L130 150 L210 20 L300 160 L370 70 L480 170 V260 Z" fill="#b9c7e6"/><path d="M70 60 L48 95 L64 90 L74 102 L92 94 Z M210 20 L176 74 L196 66 L212 84 L228 66 L242 70 Z M370 70 L346 101 L364 96 L378 108 L398 95 Z" fill="#ffffff"/>'),
+  save('peaks_near', 480, 200, '<path d="M0 200 V130 L60 60 L120 130 L190 40 L280 140 L350 70 L420 140 L480 130 V200 Z" fill="#93a5cf"/>'),
+
+  // Powers
+  save('item_bubble', 40, 40, `<circle cx="17" cy="23" r="14" fill="#c9f2ff" ${OUTLINE}/><circle cx="32" cy="9" r="6" fill="#ffc9ec" ${OUTLINE}/><circle cx="12" cy="18" r="4" fill="#fff"/>`),
+  save('item_zap', 40, 40, `<path d="M23 2 L7 23 H18 L14 38 L33 15 H21 Z" fill="#ffe14d" ${OUTLINE}/>`),
+  save('item_hook', 40, 40, `<path d="M20 12 V30 M20 32 Q6 32 6 20 M20 32 Q34 32 34 20" fill="none" stroke="#2b2440" stroke-width="8" stroke-linecap="round"/><path d="M20 12 V30 M20 32 Q6 32 6 20 M20 32 Q34 32 34 20" fill="none" stroke="#c9cede" stroke-width="4" stroke-linecap="round"/><circle cx="20" cy="7" r="5" fill="#ffd23f" ${OUTLINE}/>`),
+  save('item_cloak', 40, 40, `<path d="M20 3 Q33 6 31 18 L36 37 Q28 33 20 37 Q12 33 4 37 L9 18 Q7 6 20 3 Z" fill="#8a7be0" ${OUTLINE}/><path d="M20 9 Q27 11 26 19 Q20 25 14 19 Q13 11 20 9 Z" fill="#2b2440"/>`),
+  save('item_jet', 40, 40, `<path d="M9 28 L13 39 L17 28 Z M23 28 L27 39 L31 28 Z" fill="#ff9f43" stroke="#a85a10" stroke-width="2"/><rect x="6" y="5" width="13" height="25" rx="6" fill="#e25555" ${OUTLINE}/><rect x="21" y="5" width="13" height="25" rx="6" fill="#e25555" ${OUTLINE}/><path d="M6 17 H34" stroke="#ffd34d" stroke-width="4"/>`),
+  save('shot_bubble', 34, 34, '<circle cx="17" cy="17" r="15" fill="#c9f2ff" fill-opacity="0.75" stroke="#4aa9d6" stroke-width="2.500"/><circle cx="12" cy="11" r="4" fill="#fff"/>'),
+  save('bubble', 92, 92, '<circle cx="46" cy="46" r="43" fill="#c9f2ff" fill-opacity="0.4" stroke="#4aa9d6" stroke-width="3"/><path d="M18 36 Q24 18 42 14" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="66" cy="68" r="4" fill="#ffc9ec"/>'),
+  save('hook', 26, 26, '<path d="M13 24 V8 M13 6 Q2 6 3 17 M13 6 Q24 6 23 17" fill="none" stroke="#2b2440" stroke-width="7" stroke-linecap="round"/><path d="M13 24 V8 M13 6 Q2 6 3 17 M13 6 Q24 6 23 17" fill="none" stroke="#c9cede" stroke-width="3.500" stroke-linecap="round"/>'),
+  save('ring', 44, 44, '<circle cx="22" cy="22" r="16" fill="none" stroke="#8a5a00" stroke-width="10"/><circle cx="22" cy="22" r="16" fill="none" stroke="#ffd23f" stroke-width="6"/><path d="M10 15 Q14 9 20 8" fill="none" stroke="#fff6c9" stroke-width="3" stroke-linecap="round"/>'),
+
+  // Things that bounce or fall
+  save('bouncer', T, T, `<path d="M17 24 H31 L34 46 H14 Z" fill="#fff1d0" ${OUTLINE}/><path d="M2 28 Q2 8 24 8 Q46 8 46 28 Q24 36 2 28 Z" fill="#e2459c" ${OUTLINE}/><circle cx="15" cy="19" r="4" fill="#fff"/><circle cx="30" cy="15" r="3.500" fill="#fff"/><circle cx="37" cy="24" r="3" fill="#fff"/>`),
+  save('icicle', 32, 60, '<path d="M2 2 H30 L24 26 L16 58 L8 26 Z" fill="#bdeaff" stroke="#4a86b8" stroke-width="2.500" stroke-linejoin="round"/><path d="M10 6 L14 32" stroke="#fff" stroke-width="3" stroke-linecap="round"/>'),
+  save('hat', 60, 32, `<path d="M14 22 Q14 3 30 3 Q46 3 46 22 Z" fill="#6b3fa0" ${OUTLINE}/><path d="M14 17 H46 V22 H14 Z" fill="#b4e04a"/><path d="M2 22 H58 Q57 30 48 30 H12 Q3 30 2 22 Z" fill="#6b3fa0" ${OUTLINE}/>`),
+  save('rock', 44, 44, `<path d="M12 4 L32 3 L42 18 L38 36 L22 42 L6 36 L2 18 Z" fill="#6e5967" ${OUTLINE}/><path d="M12 14 L20 22 L16 32 M30 10 L28 20 L36 26" fill="none" stroke="#ff9f43" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`),
+  save('shadow', 56, 12, '<ellipse cx="28" cy="6" rx="27" ry="5.500" fill="#2b2440" fill-opacity="0.55"/>'),
   save('shot_ice', 26, 26, '<circle cx="13" cy="13" r="11.500" fill="#5fc3ee"/><circle cx="13" cy="13" r="7.500" fill="#d9f6ff"/><circle cx="10" cy="10" r="3" fill="#fff"/>'),
   save('frozen', 56, 56, '<rect x="2" y="2" width="52" height="52" rx="8" fill="#9fe3ff" fill-opacity="0.6" stroke="#4aa9d6" stroke-width="3"/><path d="M9 22 L22 9 M9 34 L34 9" stroke="#fff" stroke-width="3" stroke-linecap="round"/>'),
   save('puff', 44, 40, '<path d="M10 36 Q1 35 3 26 Q-1 14 11 13 Q15 1 27 6 Q40 5 40 18 Q45 32 33 36 Z" fill="#b9a3dc" stroke="#54398a" stroke-width="2.500"/><path d="M15 24 Q17 17 24 19 Q29 22 24 26" fill="none" stroke="#54398a" stroke-width="2.500" stroke-linecap="round"/>'),

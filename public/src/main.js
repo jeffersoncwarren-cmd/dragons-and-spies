@@ -17,6 +17,7 @@ window.addEventListener('load', () => {
     parent: 'game',
     backgroundColor: '#bfe6ff',
     scale: { mode: Phaser.Scale.NONE, width: width(), height: height(), zoom: 1 / DPR },
+    render: { mipmapFilter: 'LINEAR_MIPMAP_LINEAR' }, // see smoothPicture in ui.js
     input: { activePointers: 4 },
     physics: { default: 'arcade', arcade: { gravity: { y: 1500 }, debug: false } },
     scene: [MenuScene, LevelsScene, GameScene, ControlsScene, ResultsScene],
